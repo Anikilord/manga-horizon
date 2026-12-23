@@ -1,99 +1,90 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createPublicClient } from "@/lib/supabase/public";
 
-function slugify(value: string) {
-  return value
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
-}
+export async function GET() {
+  try {
+    const supabase = createPublicClient();
 
-export async function GET(request: Request) {
-  const supabase = await createClient();
+    const { data: series, error: seriesError } = await supabase
+      .from("manga_series")
+      .select("*")
+      .eq("status", "published")
+      .order("created_at", { ascending: false });
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+    if (seriesError) {
+      console.error("Public series list error:", seriesError);
+      return NextResponse.json(
+        { error: "Could not load manga series." },
+        { status: 500 }
+      );
+    }
 
-  if (!user || !user.email_confirmed_at) {
+    const seriesIds = (series || []).map((item) => item.id);
+
+    let chapters: {
+      id: string;
+      series_id: string;
+      chapter_number: string;
+      title: string | null;
+      description: string | null;
+      status: string;
+      published_at: string | null;
+    }[] = [];
+
+    if (seriesIds.length > 0) {
+      const { data: chapterData, error: chapterError } = await supabase
+        .from("manga_chapters")
+        .select(
+          "id, series_id, chapter_number, title, description, status, published_at"
+        )
+        .in("series_id", seriesIds)
+        .eq("status", "published")
+        .order("published_at", { ascending: false });
+
+      if (chapterError) {
+        console.error("Public chapter list error:", chapterError);
+        return NextResponse.json(
+          { error: "Could not load published chapters." },
+          { status: 500 }
+        );
+      }
+
+      chapters = chapterData || [];
+    }
+
+    const result = (series || []).map((item) => {
+      const latestChapter = chapters.find(
+        (chapter) => chapter.series_id === item.id
+      );
+
+      return {
+        ...item,
+        latest_chapter: latestChapter
+          ? {
+              id: latestChapter.id,
+              chapter_number: latestChapter.chapter_number,
+              title: latestChapter.title,
+              description: latestChapter.description,
+              published_at: latestChapter.published_at,
+            }
+          : null,
+      };
+    });
+
     return NextResponse.json(
-      { error: "Please sign in with a confirmed email address." },
-      { status: 401 }
+      { series: result },
+      {
+        headers: {
+          "Cache-Control": "no-store, max-age=0",
+        },
+      }
     );
-  }
+  } catch (error) {
+    console.error("Public series list error:", error);
 
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .single();
-
-  if (
-    profileError ||
-    !profile ||
-    !["reader", "creator", "admin"].includes(profile.role)
-  ) {
     return NextResponse.json(
-      { error: "Your account does not have permission to view manga." },
-      { status: 403 }
-    );
-  }
-
-  const { searchParams } = new URL(request.url);
-  const requestedSlug = searchParams.get("slug") || "";
-
-  if (!requestedSlug) {
-    return NextResponse.json(
-      { error: "Series slug is required." },
-      { status: 400 }
-    );
-  }
-
-  const { data: seriesRows, error: seriesError } = await supabase
-    .from("manga_series")
-    .select(
-      "id, title, description, genres, language, reading_direction"
-    )
-    .limit(500);
-
-  if (seriesError) {
-    return NextResponse.json(
-      { error: seriesError.message },
+      { error: "An unexpected error occurred while loading the manga library." },
       { status: 500 }
     );
   }
-
-  const series = (seriesRows || []).find(
-    (item) => slugify(item.title) === requestedSlug
-  );
-
-  if (!series) {
-    return NextResponse.json(
-      { error: "Manga series not found." },
-      { status: 404 }
-    );
-  }
-
-  const { data: chapters, error: chaptersError } = await supabase
-    .from("manga_chapters")
-    .select(
-      "id, chapter_number, title, description, status, published_at"
-    )
-    .eq("series_id", series.id)
-    .eq("status", "published")
-    .order("created_at", { ascending: true });
-
-  if (chaptersError) {
-    return NextResponse.json(
-      { error: chaptersError.message },
-      { status: 500 }
-    );
-  }
-
-  return NextResponse.json({
-    series,
-    chapters: chapters || [],
-  });
 }

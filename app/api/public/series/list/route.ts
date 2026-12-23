@@ -1,12 +1,13 @@
-
 import { NextResponse } from "next/server";
+import { connection } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
 export async function GET() {
+  await connection();
+
   try {
     const supabase = await createClient();
 
-    // Проверка на потребителя
     const {
       data: { user },
     } = await supabase.auth.getUser();
@@ -18,7 +19,6 @@ export async function GET() {
       );
     }
 
-    // Проверка на ролята
     const { data: profile, error: profileError } = await supabase
       .from("profiles")
       .select("role")
@@ -36,7 +36,6 @@ export async function GET() {
       );
     }
 
-    // Извличане на всички публикувани заглавия
     const { data: seriesRows, error: seriesError } = await supabase
       .from("manga_series")
       .select(
@@ -58,7 +57,6 @@ export async function GET() {
       return NextResponse.json({ series: [] });
     }
 
-    // Извличане на публикуваните глави
     const seriesIds = series.map((item) => item.id);
 
     const { data: chapters, error: chaptersError } = await supabase
@@ -75,7 +73,6 @@ export async function GET() {
       );
     }
 
-    // Подготовка на резултатите за Explore
     const result = await Promise.all(
       series.map(async (item) => {
         const itemChapters = (chapters || []).filter(

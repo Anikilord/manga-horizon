@@ -1,18 +1,22 @@
 import { Suspense } from "react";
-import { connection } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import CommunityClient from "./community-client";
 import Link from "next/link";
 import { RoleBadge } from "@/components/role-badge";
+import { connection } from "next/server";
 
-function CommunityLoading() {
+export default function CommunityPage() {
   return (
-    <main className="min-h-screen bg-[#09090b] px-6 py-10 text-zinc-100">
-      <div className="mx-auto max-w-7xl">
-        <p className="text-sm text-zinc-400">Loading community...</p>
-      </div>
-    </main>
+    <Suspense
+      fallback={
+        <main className="min-h-screen bg-[#09090b] text-zinc-100 flex items-center justify-center">
+          <p className="text-zinc-400">Loading community...</p>
+        </main>
+      }
+    >
+      <CommunityContent />
+    </Suspense>
   );
 }
 
@@ -20,6 +24,7 @@ async function CommunityContent() {
   await connection();
 
   const supabase = await createClient();
+
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -55,7 +60,10 @@ async function CommunityContent() {
         avatarUrl = data?.signedUrl ?? null;
       }
 
-      return { ...profile, avatar_url: avatarUrl };
+      return {
+        ...profile,
+        avatar_url: avatarUrl,
+      };
     })
   );
 
@@ -101,11 +109,12 @@ async function CommunityContent() {
           Manga Horizon
         </p>
 
-        <h1 className="mt-3 text-4xl font-black">Community</h1>
+        <h1 className="mt-3 text-4xl font-black">
+          Community
+        </h1>
 
         <p className="mt-3 text-sm text-zinc-400">
-          Talk with readers and creators, discover members and meet the people
-          behind the platform.
+          Talk with readers and creators, discover members and meet the people behind the platform.
         </p>
 
         <CommunityClient
@@ -115,13 +124,5 @@ async function CommunityContent() {
         />
       </section>
     </main>
-  );
-}
-
-export default function CommunityPage() {
-  return (
-    <Suspense fallback={<CommunityLoading />}>
-      <CommunityContent />
-    </Suspense>
   );
 }
